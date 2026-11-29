@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Subscription QR</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a counter tool: quick, clear, nothing extra
+   IDEA: a shop's billing pad that prints a QR receipt
+   PICTURE: the live summary card, then the QR itself
+   COLOUR and TYPE: leaf green ink on white, Inter
+   LAYOUT: one calm column, made for a phone */
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f3,#101412);--card:light-dark(#fff,#1a201d);--ink:light-dark(#14201a,#e9efeb);--mute:light-dark(#5d6b63,#9aa8a0);--line:light-dark(#dfe5e0,#2c3531);--brand:#1f7a4d;--brand2:light-dark(#e6f3ec,#173326);--err:#c62828}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif}
+main{max-width:520px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:26px;line-height:1.1;margin:4px 0 4px}
+.sub{color:var(--mute);margin:0 0 16px;font-size:15px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:14px}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px;margin-bottom:12px}
+.tabs button{border:0;background:transparent;color:var(--ink);font:inherit;font-weight:600;font-size:15px;border-radius:9px;min-height:44px;cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--brand);color:#fff}
+label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
+.hint{font-weight:400;color:var(--mute);font-size:13px}
+input,select{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px;min-height:46px}
+input:focus,select:focus,button:focus-visible,a:focus-visible{outline:3px solid color-mix(in srgb,var(--brand) 45%,transparent);outline-offset:1px}
+.row{display:grid;grid-template-columns:1.2fr .8fr 1fr;gap:8px;align-items:center}
+.row.upi{grid-template-columns:1fr 1fr}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pre{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:8px 14px;font:inherit;font-size:14px;min-height:40px;cursor:pointer}
+.sum{background:var(--brand2);border-radius:12px;padding:14px;margin-top:16px;font-size:15px}
+.sum b{font-size:22px;display:block;line-height:1.2;margin-bottom:4px}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;border:0;border-radius:12px;background:var(--brand);color:#fff;font:inherit;font-weight:700;font-size:17px;cursor:pointer;text-decoration:none;margin-top:14px}
+.btn:disabled{opacity:.6}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:600;font-size:15px;min-height:46px;margin-top:10px}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.err{color:var(--err);font-weight:600;margin:12px 0 0;min-height:1em}
+.pinrow{display:flex;gap:8px}.pinrow input{flex:1}.pinrow button{flex:none;width:auto;padding:0 14px;margin:0}
+#qrBox{background:#fff;border-radius:14px;padding:16px;display:flex;justify-content:center;margin:6px auto 12px;max-width:300px}
+#qrBox img,#qrBox canvas{width:100%!important;height:auto!important;max-width:268px}
+.center{text-align:center}
+.link{word-break:break-all;font-size:14px;color:var(--mute)}
+.status{display:inline-block;border-radius:999px;padding:4px 12px;font-size:13px;font-weight:600;background:var(--brand2)}
+.status.bad{background:color-mix(in srgb,var(--err) 15%,transparent);color:var(--err)}
+.hist{list-style:none;padding:0;margin:0}
+.hist li{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+.hist li:first-child{border-top:0}
+.hist button{background:none;border:0;color:var(--brand);font:inherit;font-weight:600;cursor:pointer;min-height:36px}
+.tick{display:flex;gap:10px;align-items:flex-start;font-weight:500;font-size:14px;margin-top:10px;cursor:pointer}
+.tick input{width:20px;height:20px;min-height:0;flex:none;margin:1px 0 0;accent-color:var(--brand)}
+input[readonly]{opacity:.7}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>Subscription QR</h1>
+  <p class="sub" id="lead"></p>
+
+  <section id="formView">
+    <div class="tabs" role="group" aria-label="QR type">
+      <button type="button" id="tabUpi" aria-pressed="true">UPI AutoPay QR</button>
+      <button type="button" id="tabLink" aria-pressed="false">Payment link QR</button>
+    </div>
+
+    <div class="pre" aria-label="Quick presets">
+      <button class="chip" type="button" data-p='{"amount":500,"period":"weekly","first":20,"days":30,"total":52}'>₹20 then ₹500/week</button>
+      <button class="chip" type="button" data-p='{"amount":99,"period":"monthly","first":10,"days":30,"total":12}'>₹10 then ₹99/month</button>
+    </div>
+
+    <form id="f" class="card" novalidate>
+      <label for="pin" style="margin-top:0">Admin PIN <span class="hint">(saved on this phone)</span></label>
+      <div class="pinrow"><input id="pin" type="password" inputmode="numeric" autocomplete="current-password"><button class="chip" type="button" id="showPin">Show</button></div>
+
+      <div data-mode="upi">
+        <label for="cname">Customer name</label>
+        <input id="cname" maxlength="60" autocomplete="off" placeholder="e.g. Ramesh Kumar">
+      </div>
+      <div class="row2">
+        <div><label for="cphone">Customer mobile</label><input id="cphone" type="tel" inputmode="numeric" maxlength="14" placeholder="98xxxxxxxx"></div>
+        <div><label for="cemail">Customer email</label><input id="cemail" type="email" inputmode="email" autocomplete="off" placeholder="optional"></div>
+      </div>
+      <p class="hint" data-mode="link" style="margin:6px 0 0">Fill mobile and email so the customer goes straight to UPI / payment options without typing them.</p>
+
+      <label for="name">Plan name</label>
+      <input id="name" value="Subscription" maxlength="80">
+
+      <label for="amount">Amount and how often</label>
+      <div class="row" id="amtRow">
+        <input id="amount" type="number" inputmode="decimal" min="1" placeholder="₹ amount" value="500">
+        <input id="interval" type="number" inputmode="numeric" min="1" value="1" aria-label="Every" data-mode="link">
+        <select id="period" aria-label="How often"></select>
+      </div>
+
+      <div class="row2">
+        <div><label for="first">First payment ₹</label><input id="first" type="number" inputmode="decimal" min="1" value="20" placeholder="optional"></div>
+        <div><label for="days">Start after <span class="hint">(days)</span></label><input id="days" type="number" inputmode="numeric" min="0" value="30"></div>
+      </div>
+
+      <div class="row2">
+        <div><label for="total">Number of charges</label><input id="total" type="number" inputmode="numeric" min="1" value="520"></div>
+        <div data-mode="link"><label for="hours">Link valid <span class="hint">(hours)</span></label><input id="hours" type="number" inputmode="numeric" min="1" value="72"></div>
+      </div>
+      <label class="tick"><input type="checkbox" id="maxTotal" checked> Maximum: keep charging until the customer cancels (about 10 years)</label>
+
+      <label for="note">Note <span class="hint">(optional, only you see it)</span></label>
+      <input id="note" maxlength="200" placeholder="e.g. Room 12">
+
+      <div class="sum" id="sum" aria-live="polite"></div>
+      <button class="btn" id="go" type="submit">Create &amp; show QR</button>
+      <p class="err" id="err" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="qrView" class="card center" hidden>
+    <div id="qrBox" aria-label="QR code"></div>
+    <p style="margin:0 0 6px;font-weight:700;font-size:18px" id="qrSum"></p>
+    <p class="sub" style="margin:0 0 10px" id="qrHow"></p>
+    <p class="link" id="qrLink"></p>
+    <p><span class="status" id="qrStatus">Waiting for payment</span></p>
+    <div class="btns" id="linkBtns">
+      <button class="btn ghost" type="button" id="copy">Copy link</button>
+      <a class="btn ghost" id="wa" href="#" target="_blank" rel="noopener">WhatsApp</a>
+    </div>
+    <a class="btn ghost" id="openUpi" href="#">Open in UPI app (this phone)</a>
+    <button class="btn ghost" type="button" id="check">Check payment status</button>
+    <button class="btn" type="button" id="again">Create another</button>
+  </section>
+
+  <section id="payView" class="card center" hidden>
+    <p class="sub" style="margin:0 0 4px">Subscription</p>
+    <h1 id="payTitle" style="margin:0 0 10px"></h1>
+    <p id="payMsg" style="margin:0 0 6px">Opening payment options…</p>
+    <button class="btn" type="button" id="payBtn">Pay now</button>
+  </section>
+
+  <section class="card" id="histCard" hidden>
+    <label style="margin-top:0">Recent on this phone</label>
+    <ul class="hist" id="hist"></ul>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+{
+const API = "https://ulvufvekplhdnrwrxaqv.supabase.co/functions/v1/subscription-link";
+const APIKEY = "sb_publishable_u8m1Ptpya_MKmkYM9hCUig_zJ7klW-W";
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const rs = (n) => "₹" + Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const fmtDate = (ts) => new Date(ts * 1000).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+const OPTS = {
+  upi: [["weekly", "every week"], ["monthly", "every month"], ["quarterly", "every 3 months"], ["yearly", "every year"]],
+  link: [["weekly", "week"], ["monthly", "month"], ["yearly", "year"], ["daily", "days"]]
+};
+const unit = { weekly: "week", monthly: "month", yearly: "year", daily: "day", quarterly: "3 months" };
+let mode = store.get("mode", "upi"), current = null, poll = null;
+
+function every(p, i = 1) { if (p === "quarterly") return "every 3 months"; const u = unit[p]; return i > 1 ? `every ${i} ${u}s` : `every ${u}`; }
+
+function setMode(m) {
+  mode = m; store.set("mode", m);
+  $("tabUpi").setAttribute("aria-pressed", m === "upi"); $("tabLink").setAttribute("aria-pressed", m === "link");
+  document.querySelectorAll("[data-mode]").forEach((el) => { el.hidden = el.dataset.mode !== m; });
+  $("amtRow").classList.toggle("upi", m === "upi");
+  const keep = $("period").value || "weekly";
+  $("period").innerHTML = OPTS[m].map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+  $("period").value = OPTS[m].some(([v]) => v === keep) ? keep : "weekly";
+  $("lead").textContent = m === "upi"
+    ? "Customer scans with GPay, PhonePe or any UPI app and approves AutoPay."
+    : "Customer scans with phone camera and pays on Razorpay's page.";
+  summary();
+}
+
+function read() {
+  return {
+    name: $("name").value.trim(), amount: $("amount").value, period: $("period").value,
+    interval: mode === "upi" ? 1 : Number($("interval").value || 1), first_amount: $("first").value,
+    start_after_days: Number($("days").value || 0), total_count: Number($("total").value || 0),
+    link_valid_hours: Number($("hours").value || 72), note: $("note").value.trim(),
+    customer_name: $("cname").value.trim(), customer_phone: $("cphone").value.trim(), customer_email: $("cemail").value.trim()
+  };
+}
+
+const DAYS = { weekly: 7, monthly: 365 / 12, quarterly: 365 / 4, yearly: 365, daily: 1 };
+function maxCharges() {
+  const i = mode === "upi" ? 1 : Math.max(1, Number($("interval").value || 1));
+  return Math.max(1, Math.min(1200, Math.floor(3600 / (DAYS[$("period").value] * i))));
+}
+function syncTotal() {
+  const on = $("maxTotal").checked;
+  $("total").readOnly = on;
+  if (on) $("total").value = maxCharges();
+}
+
+function summary() {
+  syncTotal();
+  const d = read(), amt = Number(d.amount), first = Number(d.first_amount || 0);
+  if (!(amt > 0)) { $("sum").textContent = "Enter an amount."; return; }
+  const ev = every(d.period, d.interval), day = 86400, now = Math.floor(Date.now() / 1000);
+  let payNow, then;
+  if (mode === "upi") {
+    if (first > 0) { payNow = rs(first); then = `Then ${rs(amt)} ${ev}, first on ${fmtDate(now + d.start_after_days * day)}`; }
+    else { payNow = rs(amt); then = `Then ${rs(amt)} ${ev}`; }
+  } else if (d.start_after_days > 0) {
+    payNow = first > 0 ? rs(first) : "small refundable check";
+    then = `Then ${rs(amt)} ${ev} from ${fmtDate(now + d.start_after_days * day)}`;
+  } else {
+    payNow = rs(amt + first); then = `Then ${rs(amt)} ${ev}`;
+  }
+  const count = $("maxTotal").checked
+    ? `Until the customer cancels (up to ${d.total_count} charges, about 10 years).`
+    : `${d.total_count || 0} charges in total.`;
+  $("sum").innerHTML = `<b>Pays ${esc(payNow)} now</b>${esc(then)}. ${esc(count)}`;
+}
+
+async function call(payload) {
+  const pin = $("pin").value.trim();
+  if (!pin) throw new Error("Enter your admin PIN.");
+  const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json", "apikey": APIKEY, "x-admin-pin": pin }, body: JSON.stringify(payload) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "Server error " + r.status);
+  store.set("pin", pin);
+  return j;
+}
+
+const LABELS = {
+  created: "Waiting for payment", authenticated: "Paid ✓ AutoPay set up", active: "Paid ✓ AutoPay active",
+  pending: "Payment pending", halted: "Halted (payments failed)", cancelled: "Cancelled", completed: "Completed",
+  expired: "Link expired", failed: "Payment failed", rejected: "AutoPay declined"
+};
+function setStatus(s, extra) {
+  const el = $("qrStatus");
+  el.textContent = (LABELS[s] || s) + (extra ? " · " + extra : "");
+  el.classList.toggle("bad", ["failed", "rejected", "halted", "cancelled", "expired"].includes(s));
+}
+
+function showQR(item) {
+  current = item; clearInterval(poll);
+  const isUpi = item.kind === "upi", url = isUpi ? item.link : (item.pay_url || item.short_url);
+  const box = $("qrBox"); box.textContent = "";
+  if (window.QRCode) new QRCode(box, { text: url, width: 268, height: 268, correctLevel: QRCode.CorrectLevel.M });
+  else box.textContent = "QR library did not load. Check your internet and reload.";
+  const ev = every(item.period || item.frequency, item.interval || 1);
+  if (isUpi) {
+    $("qrSum").textContent = item.first_amount ? `${rs(item.pay_now)} now, then ${rs(item.amount)} ${ev} from ${fmtDate(item.next_charge_at)}` : `${rs(item.pay_now)} now, then ${rs(item.amount)} ${ev}`;
+    $("qrHow").textContent = "Scan with GPay, PhonePe, Paytm or any UPI app. Show it now: this QR expires in a few minutes.";
+    $("qrLink").textContent = item.customer_name ? `For ${item.customer_name}` : "";
+  } else {
+    $("qrSum").textContent = item.start_at ? `${item.first_amount ? rs(item.first_amount) + " now, then " : ""}${rs(item.amount)} ${ev} from ${fmtDate(item.start_at)}` : `${rs(item.pay_now)} now, then ${rs(item.amount)} ${ev}`;
+    $("qrHow").textContent = "Customer scans with phone camera or Google Lens, then picks UPI and pays.";
+    $("qrLink").textContent = url;
+    $("wa").href = "https://wa.me/?text=" + encodeURIComponent(`Subscribe here: ${url}`);
+  }
+  $("linkBtns").hidden = isUpi; $("openUpi").hidden = !isUpi;
+  if (isUpi) $("openUpi").href = item.link;
+  setStatus("created");
+  $("formView").hidden = true; $("qrView").hidden = false; window.scrollTo(0, 0);
+  if (isUpi) { let n = 0; poll = setInterval(() => { if (++n > 120 || $("qrView").hidden) return clearInterval(poll); check(true); }, 5000); }
+}
+
+async function check(quiet) {
+  if (!current) return;
+  if (!quiet) $("qrStatus").textContent = "Checking…";
+  try {
+    if (current.kind === "upi") {
+      const r = await call({ action: "upi_status", id: current.mandate_id });
+      setStatus(r.status, r.status === "created" && r.payment_status !== "created" ? r.payment_status : (r.error || ""));
+      if (r.status !== "created") clearInterval(poll);
+    } else {
+      const r = await call({ action: "status", id: current.id }); setStatus(r.status);
+    }
+  } catch (x) { if (!quiet) $("qrStatus").textContent = x.message; }
+}
+
+function addHistory(item) {
+  const h = store.get("hist", []);
+  const who = item.customer_name || item.note || "";
+  h.unshift({ label: `${item.kind === "upi" ? "UPI · " : "Link · "}${who ? who + " · " : ""}${rs(item.amount)} ${every(item.period || item.frequency, item.interval || 1)}`, at: Date.now(), item });
+  store.set("hist", h.slice(0, 10)); renderHistory();
+}
+function renderHistory() {
+  const h = store.get("hist", []);
+  $("histCard").hidden = !h.length;
+  $("hist").innerHTML = h.map((x, i) => `<li><span>${esc(x.label)}<br><span class="hint">${esc(new Date(x.at).toLocaleString("en-IN"))}</span></span><button type="button" data-i="${i}">${x.item.kind === "upi" ? "Status" : "Show QR"}</button></li>`).join("");
+}
+
+$("f").addEventListener("submit", async (e) => {
+  e.preventDefault(); $("err").textContent = "";
+  const btn = $("go"); btn.disabled = true; btn.textContent = "Creating…";
+  try {
+    const d = read();
+    let item;
+    if (mode === "upi") {
+      const r = await call({ action: "upi_qr", ...d, frequency: d.period });
+      item = { kind: "upi", ...r, customer_name: d.customer_name, note: d.note };
+    } else {
+      const r = await call(d);
+      const phone = d.customer_phone.replace(/\D/g, "").slice(-10);
+      const q = new URLSearchParams({ pay: r.id, k: r.key_id || "", d: r.plan_name || d.name || "Subscription" });
+      if (/^[6-9]\d{9}$/.test(phone)) q.set("c", phone);
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.customer_email)) q.set("e", d.customer_email);
+      const payUrl = r.key_id ? location.href.split(/[?#]/)[0] + "?" + q.toString() : r.short_url;
+      item = { kind: "link", ...r, pay_url: payUrl, note: d.note || d.customer_phone };
+    }
+    addHistory(item); showQR(item);
+  } catch (x) { $("err").textContent = x.message; }
+  finally { btn.disabled = false; btn.innerHTML = "Create &amp; show QR"; }
+});
+
+$("check").addEventListener("click", () => check(false));
+$("copy").addEventListener("click", async () => {
+  if (!current) return;
+  try { await navigator.clipboard.writeText(current.pay_url || current.short_url); $("copy").textContent = "Copied ✓"; }
+  catch { $("copy").textContent = "Press and hold the link to copy"; }
+  setTimeout(() => { $("copy").textContent = "Copy link"; }, 2000);
+});
+$("again").addEventListener("click", () => {
+  clearInterval(poll); $("qrView").hidden = true; $("formView").hidden = false;
+  ["note", "cname", "cphone", "cemail"].forEach((id) => { $(id).value = ""; }); summary();
+});
+$("hist").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-i]"); if (!b) return;
+  const x = store.get("hist", [])[+b.dataset.i]; if (!x) return;
+  showQR(x.item); if (x.item.kind === "upi") check(false);
+});
+$("showPin").addEventListener("click", () => { const p = $("pin"); const v = p.type === "password"; p.type = v ? "text" : "password"; $("showPin").textContent = v ? "Hide" : "Show"; });
+$("tabUpi").addEventListener("click", () => setMode("upi"));
+$("tabLink").addEventListener("click", () => setMode("link"));
+document.querySelectorAll("[data-p]").forEach((b) => b.addEventListener("click", () => {
+  const p = JSON.parse(b.dataset.p);
+  $("amount").value = p.amount; $("period").value = p.period; $("interval").value = 1;
+  $("first").value = p.first; $("days").value = p.days;
+  if (!$("maxTotal").checked) $("total").value = p.total;
+  summary();
+}));
+$("maxTotal").addEventListener("change", () => { store.set("maxTotal", $("maxTotal").checked); summary(); });
+$("f").addEventListener("input", summary);
+
+// ---------- Customer view: ?pay=sub_xxx opens Razorpay Checkout with details filled ----------
+const qs = new URLSearchParams(location.search);
+const paySub = qs.get("pay") || "", payKey = qs.get("k") || "";
+if (/^sub_[A-Za-z0-9]{6,20}$/.test(paySub) && /^rzp_(live|test)_[A-Za-z0-9]+$/.test(payKey)) {
+  document.querySelector("h1").hidden = true; $("lead").hidden = true;
+  $("formView").hidden = true; $("histCard").hidden = true; $("payView").hidden = false;
+  document.title = "Pay subscription";
+  const desc = (qs.get("d") || "Subscription").slice(0, 80);
+  const phone = (qs.get("c") || "").replace(/\D/g, "").slice(-10);
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(qs.get("e") || "") ? qs.get("e") : "";
+  $("payTitle").textContent = desc;
+  const open = () => {
+    if (!window.Razorpay) { $("payMsg").textContent = "Loading… check your internet and tap Pay now."; return; }
+    const hasC = /^[6-9]\d{9}$/.test(phone), hasE = !!email;
+    const rzp = new Razorpay({
+      key: payKey, subscription_id: paySub, description: desc,
+      prefill: { ...(hasC ? { contact: "+91" + phone } : {}), ...(hasE ? { email } : {}) },
+      readonly: { contact: hasC, email: hasE },
+      hidden: { contact: hasC, email: hasE },
+      theme: { color: "#1f7a4d" },
+      handler: () => { $("payMsg").textContent = "Payment done ✓ AutoPay is set up. You can close this page."; $("payBtn").hidden = true; },
+      modal: { ondismiss: () => { $("payMsg").textContent = "Payment not finished. Tap Pay now to try again."; } }
+    });
+    rzp.on("payment.failed", (r) => { $("payMsg").textContent = "Payment failed: " + ((r && r.error && r.error.description) || "please try again") + "."; });
+    rzp.open();
+  };
+  $("payBtn").addEventListener("click", open);
+  const s = document.createElement("script");
+  s.src = "https://checkout.razorpay.com/v1/checkout.js";
+  s.onload = open;
+  s.onerror = () => { $("payMsg").textContent = "Could not load payment. Check your internet and reload."; };
+  document.body.appendChild(s);
+} else {
+  $("pin").value = store.get("pin", "");
+  $("maxTotal").checked = store.get("maxTotal", true);
+  setMode(mode); renderHistory();
+}
+}
+</script>
+</body>
+</html>
