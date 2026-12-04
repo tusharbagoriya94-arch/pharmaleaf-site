@@ -188,6 +188,14 @@ const OPTS = {
 const unit = { weekly: "week", monthly: "month", yearly: "year", daily: "day", quarterly: "3 months" };
 let mode = store.get("mode", "upi"), current = null, poll = null;
 
+// UPI AutoPay allows one debit per billing cycle, and the first payment uses the first cycle,
+// so the first automatic charge is at least one period + 1 day after sign-up (server enforces the same).
+const UPI_MIN_DAYS = { weekly: 8, monthly: 31, quarterly: 92, yearly: 366 };
+function upiFirstDue(period, startDays) {
+  const days = Math.max(Number(startDays) || 0, UPI_MIN_DAYS[period] || 8);
+  return Math.floor(Date.now() / 1000) + days * 86400;
+}
+
 function every(p, i = 1) { if (p === "quarterly") return "every 3 months"; const u = unit[p]; return i > 1 ? `every ${i} ${u}s` : `every ${u}`; }
 
 function setMode(m) {
@@ -235,8 +243,8 @@ function summary() {
   const ev = every(d.period, d.interval), day = 86400, now = Math.floor(Date.now() / 1000);
   let payNow, then;
   if (mode === "upi") {
-    if (first > 0) { payNow = rs(first); then = `Then ${rs(amt)} ${ev}, first on ${fmtDate(now + d.start_after_days * day)}`; }
-    else { payNow = rs(amt); then = `Then ${rs(amt)} ${ev}`; }
+    payNow = rs(first > 0 ? first : amt);
+    then = `Then ${rs(amt)} ${ev}, first auto-charge on ${fmtDate(upiFirstDue(d.period, d.start_after_days))}`;
   } else if (d.start_after_days > 0) {
     payNow = first > 0 ? rs(first) : "small refundable check";
     then = `Then ${rs(amt)} ${ev} from ${fmtDate(now + d.start_after_days * day)}`;
@@ -278,7 +286,8 @@ function showQR(item) {
   else box.textContent = "QR library did not load. Check your internet and reload.";
   const ev = every(item.period || item.frequency, item.interval || 1);
   if (isUpi) {
-    $("qrSum").textContent = item.first_amount ? `${rs(item.pay_now)} now, then ${rs(item.amount)} ${ev} from ${fmtDate(item.next_charge_at)}` : `${rs(item.pay_now)} now, then ${rs(item.amount)} ${ev}`;
+    const due = Math.max(item.next_charge_at || 0, upiFirstDue(item.frequency, 0));
+    $("qrSum").textContent = `${rs(item.pay_now)} now, then ${rs(item.amount)} ${ev} from ${fmtDate(due)}`;
     $("qrHow").textContent = "Scan with GPay, PhonePe, Paytm or any UPI app. Show it now: this QR expires in a few minutes.";
     $("qrLink").textContent = item.customer_name ? `For ${item.customer_name}` : "";
   } else {
