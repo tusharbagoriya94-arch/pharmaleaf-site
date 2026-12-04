@@ -21,8 +21,20 @@ main{max-width:520px;margin:0 auto;padding:20px 16px 48px}
 h1{font-size:26px;line-height:1.1;margin:4px 0 4px}
 .sub{color:var(--mute);margin:0 0 16px;font-size:15px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:14px}
-.tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px;margin-bottom:12px}
-.tabs button{border:0;background:transparent;color:var(--ink);font:inherit;font-weight:600;font-size:15px;border-radius:9px;min-height:44px;cursor:pointer}
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px;margin-bottom:12px}
+.tabs button{border:0;background:transparent;color:var(--ink);font:inherit;font-weight:600;font-size:14px;line-height:1.2;border-radius:9px;min-height:46px;padding:4px 6px;cursor:pointer}
+.cust-head{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.cust-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.badge{flex:none;border-radius:999px;padding:4px 10px;font-size:13px;font-weight:600;white-space:nowrap}
+.badge.ok{background:var(--brand2);color:var(--brand)}
+.badge.wait,.badge.warn{background:light-dark(#fff4d6,#3a3010);color:light-dark(#8a5a00,#f0c65a)}
+.badge.bad{background:color-mix(in srgb,var(--err) 15%,transparent);color:var(--err)}
+.badge.mute{background:light-dark(#eef0ee,#262c29);color:var(--mute)}
+.cust-amt{font-size:22px;font-weight:700;margin:10px 0 8px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 14px;margin:0;font-size:14px}
+.kv dt{color:var(--mute)}.kv dd{margin:0;text-align:right}
+.bad-t{color:var(--err)}
+.btn.danger{border-color:var(--err);color:var(--err)}
 .tabs button[aria-pressed=true]{background:var(--brand);color:#fff}
 label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
 .hint{font-weight:400;color:var(--mute);font-size:13px}
@@ -62,11 +74,22 @@ input[readonly]{opacity:.7}
   <h1>Subscription QR</h1>
   <p class="sub" id="lead"></p>
 
-  <section id="formView">
-    <div class="tabs" role="group" aria-label="QR type">
-      <button type="button" id="tabUpi" aria-pressed="true">UPI AutoPay QR</button>
-      <button type="button" id="tabLink" aria-pressed="false">Payment link QR</button>
+  <div class="tabs" role="group" aria-label="Section">
+    <button type="button" id="tabUpi" aria-pressed="true">UPI AutoPay QR</button>
+    <button type="button" id="tabLink" aria-pressed="false">Payment link QR</button>
+    <button type="button" id="tabCust" aria-pressed="false">Customers</button>
+  </div>
+
+  <section id="custView" hidden>
+    <div class="card cust-head">
+      <div><b id="custCount">Customers</b><br><span class="hint">UPI AutoPay customers. Due payments are collected automatically.</span></div>
+      <button class="chip" type="button" id="custRefresh">Refresh</button>
     </div>
+    <p class="err" id="custErr" role="alert"></p>
+    <div id="custList"></div>
+  </section>
+
+  <section id="formView">
 
     <div class="pre" aria-label="Quick presets">
       <button class="chip" type="button" data-p='{"amount":500,"period":"weekly","first":20,"days":30,"total":52}'>₹20 then ₹500/week</button>
@@ -169,6 +192,9 @@ function every(p, i = 1) { if (p === "quarterly") return "every 3 months"; const
 
 function setMode(m) {
   mode = m; store.set("mode", m);
+  clearInterval(poll);
+  $("custView").hidden = true; $("qrView").hidden = true; $("formView").hidden = false;
+  $("tabCust").setAttribute("aria-pressed", "false"); renderHistory();
   $("tabUpi").setAttribute("aria-pressed", m === "upi"); $("tabLink").setAttribute("aria-pressed", m === "link");
   document.querySelectorAll("[data-mode]").forEach((el) => { el.hidden = el.dataset.mode !== m; });
   $("amtRow").classList.toggle("upi", m === "upi");
@@ -346,11 +372,80 @@ document.querySelectorAll("[data-p]").forEach((b) => b.addEventListener("click",
 $("maxTotal").addEventListener("change", () => { store.set("maxTotal", $("maxTotal").checked); summary(); });
 $("f").addEventListener("input", summary);
 
+// ---------- Customers tab: UPI AutoPay customers, status and cancel ----------
+const ADMIN = "https://ulvufvekplhdnrwrxaqv.supabase.co/functions/v1/upi-admin";
+async function admin(payload) {
+  const pin = $("pin").value.trim() || store.get("pin", "");
+  if (!pin) throw new Error("Enter your Admin PIN in the UPI AutoPay QR tab first.");
+  const r = await fetch(ADMIN, { method: "POST", headers: { "Content-Type": "application/json", "apikey": APIKEY, "x-admin-pin": pin }, body: JSON.stringify(payload) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "Server error " + r.status);
+  return j;
+}
+const CST = {
+  active: ["Active", "ok"], created: ["Waiting for first payment", "wait"], paused: ["Paused by customer", "warn"],
+  halted: ["Stopped: payments failed", "bad"], cancelled: ["Cancelled", "mute"], completed: ["Completed", "mute"],
+  failed: ["First payment failed", "bad"], rejected: ["AutoPay declined", "bad"]
+};
+const fmtDT = (s) => s ? new Date(s).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—";
+function showCustomers() {
+  clearInterval(poll);
+  $("qrView").hidden = true; $("formView").hidden = true; $("histCard").hidden = true; $("custView").hidden = false;
+  $("tabUpi").setAttribute("aria-pressed", "false"); $("tabLink").setAttribute("aria-pressed", "false"); $("tabCust").setAttribute("aria-pressed", "true");
+  $("lead").textContent = "Your UPI AutoPay customers. Each due payment is collected automatically.";
+  loadCustomers();
+}
+async function loadCustomers() {
+  $("custErr").textContent = ""; $("custList").innerHTML = '<p class="hint">Loading…</p>';
+  try { const r = await admin({ action: "list" }); renderCustomers(r.customers || []); }
+  catch (x) { $("custList").innerHTML = ""; $("custErr").textContent = x.message; }
+}
+function renderCustomers(list) {
+  const act = list.filter((c) => c.status === "active").length;
+  $("custCount").textContent = `${list.length} customer${list.length === 1 ? "" : "s"} · ${act} active`;
+  if (!list.length) { $("custList").innerHTML = '<div class="card"><p class="hint" style="margin:0">No UPI AutoPay customers yet. Create one in the UPI AutoPay QR tab.</p></div>'; return; }
+  $("custList").innerHTML = list.map((c) => {
+    const [label, cls] = CST[c.status] || [c.status, "mute"];
+    const live = ["active", "paused", "halted", "created"].includes(c.status);
+    const last = (c.charges || [])[0];
+    const next = c.status === "active" ? fmtDT(c.next_charge_at) + (c.charging ? " (collecting)" : "") : "—";
+    return `<div class="card">
+      <div class="cust-top"><div><b>${esc(c.customer_name)}</b><br><span class="hint">${esc(c.customer_phone)}${c.note ? " · " + esc(c.note) : ""}</span></div><span class="badge ${cls}">${esc(label)}</span></div>
+      <div class="cust-amt">${esc(rs(c.amount_paise / 100))} <span class="hint">${esc(every(c.frequency))}</span></div>
+      <dl class="kv">
+        <dt>Paid</dt><dd>${esc(c.charged_count)} of ${esc(c.total_count)}${c.first_paise ? ` <span class="hint">(+ first ${esc(rs(c.first_paise / 100))})</span>` : ""}</dd>
+        <dt>Next due</dt><dd>${esc(next)}</dd>
+        <dt>Last paid</dt><dd>${esc(fmtDT(c.last_charged_at))}</dd>
+        ${last ? `<dt>Last charge</dt><dd>${esc(rs(last.amount_paise / 100))} · ${esc(last.status)} · ${esc(fmtDT(last.created_at))}</dd>` : ""}
+        ${c.last_error && c.status !== "cancelled" ? `<dt>Problem</dt><dd class="bad-t">${esc(c.last_error)}</dd>` : ""}
+      </dl>
+      ${live ? `<button class="btn ghost cancel" type="button" data-id="${esc(c.id)}">Cancel AutoPay</button>` : ""}
+    </div>`;
+  }).join("");
+}
+$("custList").addEventListener("click", async (e) => {
+  const b = e.target.closest("button.cancel"); if (!b) return;
+  if (b.dataset.armed !== "1") {
+    b.dataset.armed = "1"; b.textContent = "Tap again to confirm cancel"; b.classList.add("danger");
+    setTimeout(() => { if (b.isConnected && !b.disabled) { b.dataset.armed = ""; b.textContent = "Cancel AutoPay"; b.classList.remove("danger"); } }, 4000);
+    return;
+  }
+  b.disabled = true; b.textContent = "Cancelling…";
+  try {
+    const r = await admin({ action: "cancel", id: b.dataset.id });
+    await loadCustomers();
+    if (r.note) $("custErr").textContent = r.note;
+    else if (r.charging) $("custErr").textContent = "Cancelled. A payment that had already started may still go through once.";
+  } catch (x) { $("custErr").textContent = x.message; b.disabled = false; b.textContent = "Cancel AutoPay"; }
+});
+$("custRefresh").addEventListener("click", loadCustomers);
+$("tabCust").addEventListener("click", showCustomers);
+
 // ---------- Customer view: ?pay=sub_xxx opens Razorpay Checkout with details filled ----------
 const qs = new URLSearchParams(location.search);
 const paySub = qs.get("pay") || "", payKey = qs.get("k") || "";
 if (/^sub_[A-Za-z0-9]{6,20}$/.test(paySub) && /^rzp_(live|test)_[A-Za-z0-9]+$/.test(payKey)) {
-  document.querySelector("h1").hidden = true; $("lead").hidden = true;
+  document.querySelector("h1").hidden = true; $("lead").hidden = true; document.querySelector(".tabs").hidden = true;
   $("formView").hidden = true; $("histCard").hidden = true; $("payView").hidden = false;
   document.title = "Pay subscription";
   const desc = (qs.get("d") || "Subscription").slice(0, 80);
